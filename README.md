@@ -1,329 +1,210 @@
-# 🤖 RL Market Maker
+# OFI-Enhanced Deep Reinforcement Learning for Cryptocurrency Market Making
 
-**Deep Reinforcement Learning for High-Frequency Market Making**
+Research implementation accompanying **ICCIDE 2026, Paper ID 550**.
 
-A complete end-to-end system that uses Deep RL (PPO & SAC) to create intelligent market-making agents that outperform classical quantitative finance models.
+This project studies continuous two-sided quote placement with Soft Actor-Critic (SAC), a normalized order-flow imbalance (OFI) feature, Proximal Policy Optimization (PPO), and an Avellaneda–Stoikov (AS) baseline. The evaluation distinguishes recorded market-data correlations, simulated policy results, and short Binance testnet observations.
 
-[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+## Paper results
 
----
+The following values are reported in the current camera-ready manuscript. They are not a claim that every historical checkpoint or report in this repository produces the same evaluation.
 
-## 🎯 Project Overview
+### Simulated evaluation
 
-This project demonstrates how modern reinforcement learning can beat classical quantitative finance models in the challenging domain of market making. The system includes:
+100 episodes of 1,000 steps; PnL is denominated in USDT.
 
-- **Custom Gym Environment** simulating realistic market dynamics
-- **Classical Baseline** (Avellaneda-Stoikov model)
-- **RL Agents** (PPO & SAC) trained to maximize risk-adjusted returns
-- **Live Trading** deployed on Binance testnet
-- **Complete Analysis Pipeline** with Jupyter notebooks and performance reports
+| Policy | Mean episode PnL (USDT) | PnL/SD | Positive episodes | Mean signed inventory (BTC) |
+|---|---:|---:|---:|---:|
+| SAC with OFI | +43.01 | +0.338 | 65% | 0.123 |
+| AS baseline | -43.75 | -2.458 | 2% | 0.016 |
+| PPO with OFI | -86.71 | -3.680 | 0% | 0.024 |
+| SAC without OFI | -39.58 | -0.330 | — | — |
 
----
+SAC with OFI exceeds AS by **86.76 USDT** in mean episode PnL. The SAC OFI ablation difference is **82.59 USDT**. Percentage improvements from negative baselines are not reported.
 
-## 📊 Key Results
+PnL/SD is an episode-level mean-to-standard-deviation ratio, **not an annualized Sharpe ratio**. Mean signed inventory can conceal offsetting long/short excursions; it is not mean absolute or maximum inventory. The SAC-with-OFI PnL standard deviation is 127.36 USDT. These aggregate results do not establish statistical significance or profitability on a new market day.
 
-### **Simulation Results (100 Episodes)**
+### Market-data correlation analysis
 
-| Strategy | Mean PnL | Std Dev | Sharpe Ratio | Win Rate | Avg Inventory |
-|----------|----------|---------|--------------|----------|---------------|
-| **SAC Agent** | **-$39.58** | $120.27 | -0.33 | **38%** | 0.125 |
-| AS Baseline | -$41.38 | $15.63 | -2.65 | 1% | 0.016 |
-| PPO Agent | -$86.71 | $23.55 | -3.68 | 0% | 0.024 |
+The study uses a 270-MB Binance BTC/USDT Level-2 collection covering 24 hours in January 2026 at a nominal 10 snapshots/s.
 
-**🏆 SAC Agent beats AS Baseline by 4.3%**
+| Forward horizon (s) | Pearson correlation |
+|---:|---:|
+| 1 | 0.1725 |
+| 2 | 0.1593 |
+| 3 | 0.1495 |
+| 5 | 0.1373 |
+| 10 | 0.1070 |
+| 20 | 0.0740 |
 
-### **Live Trading Results (Binance Testnet)**
+Overlapping forward-return windows are autocorrelated. These values describe association, not causation or independent-sample significance.
 
-| Metric | Value |
-|--------|-------|
-| **Total Profit** | **+$362.00** |
-| Duration | 10 minutes |
-| Trades Executed | 4 fills |
-| Final Inventory | +0.004 BTC |
-| Orders Placed | 297 |
+### Supplementary Binance testnet observations
 
-**✅ Successfully deployed and profitable in real market conditions**
+| Duration | Fills | Net PnL reported in paper (USDT) | Fills/min |
+|---|---:|---:|---:|
+| 5 minutes | 34 | +549.88 | 6.8 |
+| 2 minutes | 18 | +274.59 | 9.0 |
+| 1 minute | 10 | +480.24 | 10.0 |
+| 30 minutes | — | +3,027.93 | — |
 
-### **Understanding the Metrics**
+No fill count is inferred for the 30-minute session. These separate sandbox sessions are not a continuous 24-hour deployment, evidence of mainnet profitability, or a basis for projecting multi-day returns.
 
-**Why are Sharpe Ratios negative?**
-- The negative Sharpe ratios reflect **realistic market conditions** with transaction costs, adverse selection, and inventory risk
-- This is actually expected in market making—the challenge is *minimizing losses*, not maximizing returns
-- **The key achievement**: SAC learned to outperform the classical model despite these challenges
+## Methodology and configuration
 
-**Why positive PnL in live trading?**
-- Live testnet had favorable market conditions with lower competition
-- Agent successfully accumulated inventory in a rising market
-- Demonstrates the model works beyond simulation
+The recorded Level-2 correlation analysis and simulated policy evaluation are distinct: the simulator evolves a geometric random walk with a jump/regime component rather than replaying the recorded book.
 
----
+| Setting | Paper configuration |
+|---|---|
+| Instrument | BTC/USDT |
+| State | Nine continuous features |
+| OFI proxy | (bid volume − ask volume) / (bid volume + ask volume), rolling mean over 50 simulated steps |
+| Action | Two signed fractional bid/ask offsets, each in [-0.005, 0.005] |
+| Quotes | bid = mid × (1 + bid offset); ask = mid × (1 + ask offset) |
+| Order size | 0.001 BTC per simulated fill |
+| Initial state | Zero BTC inventory, zero USDT cash; mid-price 50,000 USDT |
+| Maximum inventory | 10 BTC |
+| Maker fee | 1 bp, charged on both simulated fill directions |
+| Taker fee | Configured as 4 bp; not used by the simulator |
+| Training budget | 500,000 steps for SAC/PPO |
+| Seed | 42 |
+| SAC architecture | [256, 256] ReLU policy and Q-networks |
+| SAC optimizer settings | Learning rate 3e-4; replay buffer 100,000; batch size 256 |
+| SAC discount / target update | 0.99 / 0.005; automatic entropy tuning |
+| PPO architecture | [256, 256, 128] |
+| AS risk aversion | 0.1 |
+| Evaluation | 100 episodes of 1,000 steps; no separate simulator validation split reported |
+| Terminal inventory | Marked to mid-price, not forcibly liquidated |
 
-## 🏗️ Architecture
+The state contains normalized inventory, normalized price, normalized quote spread, recent-return volatility, normalized episode time, normalized step PnL, simulated order imbalance, a second normalized-price proxy, and rolling OFI. The eighth feature is not a separately computed microprice. The OFI proxy is not a complete event-level reconstruction of submissions, trades, and cancellations.
 
-### **System Components**
+The simulator reward is:
 
-```
-┌─────────────────────────────────────────────────────┐
-│                 Market Environment                  │
-│  State: [inventory, price, spread, volatility, ...]│
-│  Action: [bid_offset, ask_offset]                  │
-│  Reward: PnL - inventory_penalty - spread_penalty  │
-└─────────────────────────────────────────────────────┘
-                        │
-                        ▼
-┌─────────────────────────────────────────────────────┐
-│              RL Training Pipeline                   │
-│  • PPO: On-policy, 500k steps, 4 parallel envs    │
-│  • SAC: Off-policy with replay buffer             │
-│  • Network: 256→256→128 architecture               │
-└─────────────────────────────────────────────────────┘
-                        │
-                        ▼
-┌─────────────────────────────────────────────────────┐
-│            Backtesting & Evaluation                 │
-│  • 100 episodes per agent                          │
-│  • Statistical significance testing                │
-│  • Compare vs AS baseline                          │
-└─────────────────────────────────────────────────────┘
-                        │
-                        ▼
-┌─────────────────────────────────────────────────────┐
-│          Live Trading (Binance Testnet)            │
-│  • Real-time market data                           │
-│  • Actual order placement                          │
-│  • Full logging and monitoring                     │
-└─────────────────────────────────────────────────────┘
+```text
+reward = pnl_step - 0.01 × inventory² - 0.001 × normalized_spread²
+         + signed_adverse_selection_term
 ```
 
----
+Here pnl_step is the fill cash-flow component including maker fees; reward is distinct from net portfolio PnL.
 
-## 🚀 Quick Start
+For fractional quote distances d_bid and d_ask and simulated imbalance I, fill probabilities are:
 
-### **Prerequisites**
+```text
+P_buy  = clip(0.5 × exp(-200 × |d_bid|) × (1 + I), 0, 1)
+P_sell = clip(0.5 × exp(-200 × |d_ask|) × (1 - I), 0, 1)
+```
 
-- Python 3.11+
-- Virtual environment (recommended)
-- Binance Testnet API keys (for live trading)
+Each event is a full fill. Queue position, partial fills, latency, cancellations, and hidden liquidity are not modeled.
 
-### **Installation**
+### Portfolio accounting and implementation scope
+
+Net portfolio PnL is cash change plus the change in marked inventory value:
+
+```text
+PnL(0:T) = (cash_T - cash_0) + (inventory_T × mid_T - inventory_0 × mid_0)
+```
+
+Commissions must already be charged to cash. Inventory value alone, gross proceeds, and training reward must not be labelled net profit.
+
+The current testnet script contains an OFI placeholder and an inventory-value-only PnL calculation. Its console output is therefore **not by itself a reproduction of the manuscript's net-PnL accounting or live OFI-aware execution**. Use the retained session-accounting records for the paper's testnet results.
+
+## Getting started
+
+Use Python 3.11+ and an isolated environment.
 
 ```bash
-# Clone repository
-git clone https://github.com/yourusername/RL-Market-Maker.git
+git clone https://github.com/Ranjan-V/RL-Market-Maker.git
 cd RL-Market-Maker
+python -m venv .venv
+```
 
-# Create virtual environment
-python -m venv venv
-.\venv\Scripts\activate  # Windows
-source venv/bin/activate  # Linux/Mac
+Activate the environment:
 
-# Install dependencies
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+```
+
+```bash
+# Linux/macOS
+source .venv/bin/activate
 pip install -r requirements.txt
-
-# Create environment file
-copy .env.example .env
-# Edit .env with your Binance testnet keys
 ```
 
-### **Quick Test**
+After activation, install dependencies on either platform:
 
 ```bash
-# Test the environment
+python -m pip install -r requirements.txt
+```
+
+### Training and evaluation
+
+```bash
 python python/env/market_env.py
-
-# Test AS baseline
 python python/baselines/avellaneda_stoikov.py
-
-# Run backtest
-python python/backtesting/backtest.py --model logs/tensorboard/sac_*/best_model/best_model.zip --type SAC --episodes 50
-```
-
----
-
-## 📚 Usage Guide
-
-### **1. Training RL Agents**
-
-```bash
-# Train SAC (recommended)
 python python/training/train_sac.py
-
-# Train PPO
 python python/training/train_ppo.py
-
-# Monitor training with TensorBoard
 tensorboard --logdir logs/tensorboard
 ```
 
-### **2. Backtesting**
+Evaluate a specific compatible checkpoint (replace the example path):
 
 ```bash
-# Quick backtest
 python python/backtesting/backtest.py --model path/to/model.zip --type SAC --episodes 100
-
-# Generate full report
-python python/utils/generate_report.py --ppo path/to/ppo.zip --sac path/to/sac.zip
 ```
 
-### **3. Live Trading**
+Check the checkpoint's state dimension, OFI setting, configuration, and evaluation provenance before comparing it with the paper. Historical reports may describe different runs.
+
+### Testnet execution
+
+Use testnet credentials only; never commit API secrets. The following command places sandbox orders and must not be pointed at mainnet:
 
 ```bash
-# Run on Binance testnet (paper trading)
 python python/live_trading/paper_trader.py --model path/to/model.zip --type SAC --duration 30 --interval 10
-
-# Analyze results
-python python/utils/analyze_live_trading.py data/logs/SAC_BTCUSDT_*.json
 ```
 
-### **4. Analysis Notebooks**
+Review the accounting and OFI limitations above before interpreting its output.
 
-Open Jupyter and explore:
-- `01_data_exploration.ipynb` - Environment dynamics
-- `02_baseline_performance.ipynb` - AS model analysis
-- `03_rl_training.ipynb` - PPO vs SAC comparison
-- `04_live_results_analysis.ipynb` - Live trading analysis
-- `05_comparison.ipynb` - Final strategy comparison
+## Repository layout
 
----
-
-## 📁 Project Structure
-
-```
-RL-Market-Maker/
-├── python/
-│   ├── env/              # Market making environment
-│   ├── baselines/        # Avellaneda-Stoikov baseline
-│   ├── training/         # RL training scripts
-│   ├── backtesting/      # Performance testing
-│   ├── live_trading/     # Binance testnet connector
-│   └── utils/            # Analysis and visualization
-├── configs/              # YAML configuration files
-├── notebooks/            # Jupyter analysis notebooks (5)
-├── logs/                 # Training logs and models
-├── data/                 # Market data and trading logs
-├── reports/              # Generated performance reports
-└── scripts/              # Utility scripts
+```text
+python/
+  env/           Simulated market-making environment
+  baselines/     Analytical AS baseline
+  training/      SAC/PPO training
+  backtesting/   Policy evaluation
+  live_trading/  Testnet execution
+  utils/         Reporting and analysis
+configs/         Experiment configuration
+notebooks/       Analysis notebooks
+data/            Market data and execution logs
+logs/            Training artifacts
+reports/         Historical evaluation reports
 ```
 
----
+## Reproducibility and limitations
 
-## 🔬 Technical Details
+The datasets, experimental configurations, implementation files, and supporting records used in the study are retained by the authors and are available for verification and reproducibility upon reasonable request. Availability by request does not imply that every record is publicly distributed in this repository.
 
-### **Environment**
-- **State Space**: 8-dimensional continuous (inventory, price, spread, volatility, time, PnL, order imbalance, microprice)
-- **Action Space**: 2-dimensional continuous (bid offset, ask offset relative to mid price)
-- **Reward Function**: `PnL - α·inventory² - β·spread² - γ·adverse_selection`
-- **Market Dynamics**: Geometric Brownian Motion with informed trader simulation
+The study covers one asset and one 24-hour market-data collection. Maximum absolute inventory, drawdown, confidence intervals, and multi-seed dispersion are not reported in the paper's result summary. Cross-regime and cross-asset validation, walk-forward evaluation, realistic queue/latency models, and longer paper-trading campaigns remain future work.
 
-### **Training**
-- **PPO**: 500k steps, 4 parallel environments, learning rate 3e-4
-- **SAC**: 500k steps, replay buffer 100k, automatic entropy tuning
-- **Hardware**: CPU-only training (~1-4 hours)
-- **Evaluation**: Every 10k steps against AS baseline
+## Authors
 
-### **Baseline (Avellaneda-Stoikov)**
-Classic optimal market making model that computes spreads based on:
-- Risk aversion parameter (γ = 0.1)
-- Current inventory position
-- Market volatility
-- Time remaining in episode
+1. **Ranjan Veerabhadraswamy** — [email](mailto:ranjanvswamyjnv2005@gmail.com), [ORCID](https://orcid.org/0009-0007-5974-6877)
+2. **Ajith Jubilson Emerson** — sole corresponding author; [email](mailto:ajith.jubilson@vitap.ac.in), [ORCID](https://orcid.org/0000-0001-6677-2917)
+3. **P. Dhanavanthini** — [email](mailto:dhanavanthini@vrsiddhartha.ac.in), [ORCID](https://orcid.org/0000-0003-2245-6626)
+4. **G.S.K. Raghav Anand** — [email](mailto:kaustub.raghav@gmail.com), [ORCID](https://orcid.org/0009-0008-0723-6194)
 
----
+Ranjan, Ajith, and Raghav: School of Computer Science and Engineering, Vellore Institute of Technology, Amaravati, Andhra Pradesh, India.
 
-## 📈 Performance Analysis
+P. Dhanavanthini: Department of Computer Science and Engineering, V. R. Siddhartha School of Engineering, Siddhartha Academy of Higher Education (Deemed to be University), Vijayawada, Andhra Pradesh 520007, India.
 
-### **Why SAC Outperforms**
+## Selected references
 
-1. **Better Exploration**: Off-policy learning with replay buffer
-2. **Continuous Control**: Naturally handles continuous action space
-3. **Stability**: Maximum entropy objective prevents premature convergence
-4. **Sample Efficiency**: Learns from past experiences
+- Avellaneda and Stoikov (2008), *High-frequency trading in a limit order book*.
+- Cont, Kukanov, and Stoikov (2014), *The price impact of order book events*.
+- Haarnoja et al. (2018), *Soft Actor-Critic: Off-Policy Maximum Entropy Deep Reinforcement Learning with a Stochastic Actor*.
+- Schulman et al. (2017), *Proximal Policy Optimization Algorithms*.
 
-### **Key Learnings**
+## License and disclaimer
 
-- RL successfully learns **inventory management** without explicit programming
-- **Adverse selection** is a major challenge (informed traders picking off orders)
-- **Transaction costs** significantly impact profitability
-- **Live deployment** requires spread calibration for real markets
-
----
-
-## 🎓 For Recruiters/Interviewers
-
-### **What This Project Demonstrates**
-
-✅ **Deep RL Implementation** - Complete training pipeline with PPO & SAC  
-✅ **Financial Domain Knowledge** - Understanding of market making and quant models  
-✅ **Production Engineering** - Error handling, logging, monitoring, deployment  
-✅ **Real-World Validation** - Live trading on actual exchange testnet  
-✅ **Scientific Approach** - Statistical testing, baseline comparison, honest analysis  
-
-### **Technical Highlights**
-
-- Custom Gym environment with realistic market dynamics
-- Comparison with established quantitative finance model (Avellaneda-Stoikov)
-- Live deployment infrastructure with Binance API integration
-- Comprehensive evaluation framework with multiple metrics
-- Production-ready code with proper error handling
-
----
-
-## 🔮 Future Enhancements
-
-- [ ] Multi-asset market making
-- [ ] Real Level 2 order book data integration
-- [ ] C++ order book for 100x speedup
-- [ ] Ensemble methods (PPO + SAC)
-- [ ] Adversarial training against informed traders
-- [ ] Deploy on mainnet with real capital (requires extensive testing)
-
----
-
-## 📖 References
-
-### **Academic Papers**
-- Avellaneda & Stoikov (2008) - "High-frequency trading in a limit order book"
-- Schulman et al. (2017) - "Proximal Policy Optimization Algorithms"
-- Haarnoja et al. (2018) - "Soft Actor-Critic Algorithms"
-
-### **Resources**
-- [Stable-Baselines3 Documentation](https://stable-baselines3.readthedocs.io/)
-- [Binance Testnet](https://testnet.binance.vision/)
-- [Gymnasium Documentation](https://gymnasium.farama.org/)
-
----
-
-## ⚠️ Disclaimer
-
-This project is for **educational and research purposes only**. 
-
-- The system trades on **testnet** with fake money
-- Not financial advice
-- Real trading involves significant risk
-- Past performance does not guarantee future results
-
----
-
-## 📝 License
-
-MIT License - see LICENSE file for details
-
----
-
-## 👤 Author
-
-**Ranjan V**  
-[GitHub](https://github.com/Ranjan-V) | [LinkedIn](https://linkedin.com/in/ranjan-001-v)
-
----
-
-## 🙏 Acknowledgments
-
-- Stable-Baselines3 team for RL implementations
-- Binance for testnet API access
-- OpenAI Gym/Gymnasium for environment framework
-
----
-
-**⭐ If you found this project helpful, please star the repository!**
+See [LICENSE](LICENSE). This repository is for research and education, not investment advice or a production-ready trading recommendation. Testnet uses simulated funds; real trading carries substantial risk. Reported performance does not guarantee future returns.
